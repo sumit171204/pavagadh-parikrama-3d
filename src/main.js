@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { STOPS, TRAIL_RADIUS, TOTAL_KM, getStopWorldPos } from './data.js';
+import { STOPS, TOTAL_KM, getStopWorldPos } from './data.js';
+import { trailR, trailPoint, trailGap, TRAIL_LENGTH, CLIMB_PATH } from './layout.js';
+import { createEating, MEALS } from './eating.js';
 import { buildWorld, getTerrainHeight, getWalkHeight, createPilgrimCharacter, walkPose, collide, facing } from './world.js';
 import { createEnvironment } from './env.js';
 import { createDarshan } from './darshan.js';
@@ -57,6 +59,7 @@ const state = {
   stamina: 100,
   water: 100,
   punya: 0,
+  walked: 0,
   visitedStops: new Set(),
   completedActions: new Set(),
   nextStopIndex: 0,
@@ -102,7 +105,7 @@ function showToast(msg, duration = 3200) {
 // ---- Day / Night Cycle ----
 function updateDayNight(dt) {
   if (state.started && !state.paused) {
-    state.timeHours += dt / 45;
+    state.timeHours += dt / 120; // one game hour in two minutes, never while a panel or map is open
     if (state.timeHours >= 24) { state.timeHours -= 24; state.day += 1; }
   }
   const h = state.timeHours;
@@ -136,12 +139,12 @@ const darshan = createDarshan(sound, {
 
 // ---- Save / resume ----
 function save() {
-  store.set('pv-save', JSON.stringify({ x: state.x, z: state.z, yaw: state.yaw, timeHours: state.timeHours, day: state.day, punya: state.punya,
+  store.set('pv-save2', JSON.stringify({ walked: state.walked, x: state.x, z: state.z, yaw: state.yaw, timeHours: state.timeHours, day: state.day, punya: state.punya,
     nextStopIndex: state.nextStopIndex, visited: [...state.visitedStops], done: [...state.completedActions] }));
 }
 function restore() {
   try {
-    const d = JSON.parse(store.get('pv-save'));
+    const d = JSON.parse(store.get('pv-save2'));
     if (!d || !Number.isFinite(d.x)) return;
     const { visited, done, ...rest } = d;
     Object.assign(state, rest, { visitedStops: new Set(visited), completedActions: new Set(done) });
@@ -203,6 +206,7 @@ function openPilgrimModal(npcObj) {
     {
       label: '🙏 Chant "Jay Maa Mahakali!"',
       run: () => {
+        if (!once(`chant:${idx}:${state.day}`)) return;
         state.punya += 10;
         state.stamina = Math.min(100, state.stamina + 8);
         sound.playChime();
@@ -212,6 +216,7 @@ function openPilgrimModal(npcObj) {
     {
       label: '💧 Share Water (Seva)',
       run: () => {
+        if (!once(`share:${idx}:${state.day}`)) return;
         state.punya += 20;
         state.water = Math.max(5, state.water - 8);
         sound.playChime();
@@ -238,6 +243,13 @@ function openPilgrimModal(npcObj) {
 }
 
 // ---- Interaction & Modals ----
+function once(key) {
+  if (!state.completedActions.has(key)) { state.completedActions.add(key); return true; }
+  showToast('You already did this with them today. Jay Mataji!', 2200);
+  return false;
+}
+const eating = createEating(scene, playerChar, sound);
+const clamp = (v) => Math.max(0, Math.min(100, v));
 function openStopModal(stop) {
   state.paused = true;
   state.activeStop = stop;
@@ -262,6 +274,19 @@ function openStopModal(stop) {
     btn.className = `action-btn ${already ? 'done' : ''}`;
     btn.textContent = already ? `✓ ${act.label}` : act.label;
     btn.onclick = () => {
+      if (act.advanceToDawn && state.completedActions.has(key)) return showToast('You have already rested the night here.', 2600);
+      if (MEALS[act.id]) {
+        const first = !state.completedActions.has(key);
+        state.completedActions.add(key);
+        if (first) state.punya += act.punya || 0;
+        closeModal();
+        state.paused = true;
+        showToast(act.msg, 4200);
+        eating.start(MEALS[act.id],
+          (part) => { state.stamina = clamp(state.stamina + (act.stamina || 0) * part); state.water = clamp(state.water + (act.water || 0) * part); refreshStats(); },
+          () => { state.paused = false; save(); });
+        return;
+      }
       if (act.id === 'bell' || act.id === 'aarti' || act.id === 'finish') { sound.playBell(); swingBell(stop); }
       else sound.playChime();
 
@@ -316,6 +341,7 @@ function closeModal() {
 
 const anyPanelOpen = () => [elModal, elGuideModal, elCompleteModal].some((m) => !m.classList.contains('hidden'));
 function openGuideModal() {
+  if (world.ropeway.riding || eating.active) return;
   state.paused = true;
   const list = document.getElementById('guide-list');
   list.innerHTML = '';
@@ -346,7 +372,6 @@ function teleportToStop(stop) {
   state.x = pos.x + f.x * back;
   state.z = pos.z + f.z * back;
   state.yaw = Math.atan2(-f.x, -f.z);
-  if (stop.day >= state.day) { state.day = stop.day; state.timeHours = stop.hour; }
   showToast(`Arrived near ${stop.name}`);
 }
 
@@ -356,22 +381,22 @@ function drawMinimap() {
   const w = 180;
   const cx = w / 2;
   const cy = w / 2;
-  const scale = 0.44;
+  const scale = 0.165;
+  const line = (pts, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](cx + p.x * scale, cy + p.z * scale));
+    ctx.stroke();
+  };
 
   ctx.clearRect(0, 0, w, w);
-
-  // Hill center
   ctx.fillStyle = '#3a4a2b';
   ctx.beginPath();
-  ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 300 * scale, 0, Math.PI * 2);
   ctx.fill();
 
-  // Parikrama trail ring
-  ctx.strokeStyle = 'rgba(255, 190, 77, 0.55)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(cx, cy, TRAIL_RADIUS * scale, 0, Math.PI * 2);
-  ctx.stroke();
+  line(Array.from({ length: 181 }, (_, i) => trailPoint((i / 180) * Math.PI * 2)), 'rgba(255, 190, 77, 0.7)', 2.5);
+  line(CLIMB_PATH, '#e8d3a8', 1.5);
+  line(world.ropeway.stations, '#ff5a5a', 1.5);
 
   // Stops
   STOPS.forEach((s) => {
@@ -397,6 +422,26 @@ function drawMinimap() {
 
 let activePilgrim = null;
 
+// ---- Ropeway & interaction ----
+let nearStation = null;
+function interact() {
+  if (!state.started || state.paused) return;
+  if (state.activeStop) openStopModal(state.activeStop);
+  else if (nearStation) {
+    world.ropeway.board(nearStation.up);
+    state.paused = true;
+    showToast(nearStation.up ? 'Udan Khatola: going up to Maa Mahakali' : 'Udan Khatola: going down to Machi', 4000);
+  } else if (activePilgrim) openPilgrimModal(activePilgrim);
+}
+function refreshStats() {
+  elStamina.textContent = `${Math.round(state.stamina)}%`;
+  elBarStamina.style.width = `${state.stamina}%`;
+  elWater.textContent = `${Math.round(state.water)}%`;
+  elBarWater.style.width = `${state.water}%`;
+  elPunya.textContent = state.punya;
+}
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
 // ---- Input Events ----
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
@@ -409,9 +454,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') toggleRain();
   if (e.code === 'KeyP') takePhoto();
 
+  if (world.ropeway.riding || eating.active) return;
   if (e.code === 'KeyE' && !state.paused) {
-    if (state.activeStop) openStopModal(state.activeStop);
-    else if (activePilgrim) openPilgrimModal(activePilgrim);
+    interact();
   } else if (e.code === 'KeyV') {
     state.firstPerson = !state.firstPerson;
     showToast(state.firstPerson ? 'First-Person Pilgrim View' : 'Third-Person View', 1600);
@@ -508,17 +553,12 @@ qBtn.textContent = high ? '✨ High' : '⚡ Fast';
 qBtn.onclick = () => { save(); store.set('pv-quality', high ? 'low' : 'high'); location.reload(); };
 document.getElementById('btn-restart').onclick = () => {
   state.started = false;
-  store.set('pv-save', '');
+  store.set('pv-save2', '');
   location.reload();
 };
 
 // Tap-to-interact on the bottom prompt banner
-elPrompt.onclick = () => {
-  if (state.started && !state.paused) {
-    if (state.activeStop) openStopModal(state.activeStop);
-    else if (activePilgrim) openPilgrimModal(activePilgrim);
-  }
-};
+elPrompt.onclick = interact;
 
 // ---- Mobile Touch Controls (Virtual Joystick + Touch-Drag Look + Action Buttons) ----
 let joyX = 0; // -1..1 (right)
@@ -617,12 +657,7 @@ elMobileRun.onclick = () => {
   elMobileRun.classList.toggle('active', mobileRun);
 };
 
-elMobileInteract.onclick = () => {
-  if (state.started && !state.paused) {
-    if (state.activeStop) openStopModal(state.activeStop);
-    else if (activePilgrim) openPilgrimModal(activePilgrim);
-  }
-};
+elMobileInteract.onclick = interact;
 
 // ---- Main Animation Loop ----
 const clock = new THREE.Clock();
@@ -650,13 +685,15 @@ function animate() {
       return;
     }
     p.angle += p.speed * dt; // clockwise: the hill stays on the right hand
-    const r = TRAIL_RADIUS + p.radiusOffset;
+    const r = trailR(p.angle) + p.radiusOffset;
     const x = Math.cos(p.angle) * r;
     const z = Math.sin(p.angle) * r;
     const y = getTerrainHeight(x, z);
     p.mesh.position.set(x, y + Math.abs(Math.sin(elapsed * 6.2 + p.phase)) * 0.04, z);
-    p.mesh.rotation.y = -p.angle;
-    walkPose(p.char, elapsed * 6.2 + p.phase, 0.85);
+    const ahead = trailPoint(p.angle + 0.01, p.radiusOffset);
+    p.mesh.rotation.y = Math.atan2(ahead.x - x, ahead.z - z);
+    p.mesh.visible = p.mesh.position.distanceToSquared(playerGroup.position) < 110 * 110;
+    if (p.mesh.visible) walkPose(p.char, elapsed * 6.2 + p.phase, 0.85);
   });
 
   // Player Movement (Keyboard + Mobile Virtual Joystick)
@@ -690,14 +727,14 @@ function animate() {
       state.x += (forwardX * moveF + rightX * moveR) * speed * dt;
       state.z += (forwardZ * moveF + rightZ * moveR) * speed * dt;
 
-      if (!state.visitedStops.has('mahakali-summit')) state.timeHours = Math.min(23.9, state.timeHours + speed * dt * 0.022); // the day passes as you walk
+      if (trailGap(state.x, state.z) < 14) state.walked += speed * dt; // only walking the route counts
       Object.assign(state, collide(state.x, state.z));
 
       // Soft world boundary
-      const dOrigin = Math.hypot(state.x, state.z);
-      if (dOrigin > 235) {
-        state.x *= 235 / dOrigin;
-        state.z *= 235 / dOrigin;
+      const dOrigin = Math.hypot(state.x, state.z), limit = trailR(Math.atan2(state.z, state.x)) + 90;
+      if (dOrigin > limit) {
+        state.x *= limit / dOrigin;
+        state.z *= limit / dOrigin;
       }
 
       // Gentle stamina & hydration drain
@@ -717,13 +754,19 @@ function animate() {
   playerGroup.rotation.y = state.yaw;
   playerGroup.visible = !state.firstPerson;
   walkPose(playerChar, stride, gaitAmt);
+  eating.update(dt);
 
   // Camera
   if (!state.started) {
     const a = elapsed * 0.05 + 1.2;
-    camera.position.set(Math.cos(a) * 190, 55, Math.sin(a) * 190);
-    camera.lookAt(0, 20, 0);
+    camera.position.set(Math.cos(a) * 560, 230, Math.sin(a) * 560);
+    camera.lookAt(0, 40, 0);
     camPos.copy(camera.position);
+  } else if (eating.active) {
+    const f = state.yaw + 0.65;
+    camPos.lerp(camTarget.set(state.x + Math.sin(f) * 3.2, py + 1.9, state.z + Math.cos(f) * 3.2), 1 - Math.exp(-dt * 5));
+    camera.position.copy(camPos);
+    camera.lookAt(state.x, py + 1.35, state.z);
   } else if (state.firstPerson) {
     camera.position.set(state.x, py + 1.75, state.z);
     camera.lookAt(state.x + Math.sin(state.yaw) * 10, py + 1.75 - state.pitch * 6, state.z + Math.cos(state.yaw) * 10);
@@ -738,12 +781,30 @@ function animate() {
     camera.lookAt(state.x, py + 1.7, state.z);
   }
 
-  playerPos.copy(playerGroup.position);
+  const ride = world.ropeway.update(dt);
+  if (ride) {
+    // ride inside the green cabin, looking ahead and down the hill
+    playerGroup.visible = false;
+    elPrompt.classList.add('hidden');
+    camera.position.copy(ride.pos).addScaledVector(ride.dir, -0.8); camera.position.y -= 2.5;
+    camera.lookAt(ride.pos.x + ride.dir.x * 30, ride.pos.y - 7, ride.pos.z + ride.dir.z * 30);
+    state.x = ride.pos.x; state.z = ride.pos.z;
+    if (ride.done) {
+      state.x = ride.land.x; state.z = ride.land.z; state.paused = false;
+      state.yaw = Math.atan2(ride.dir.x, ride.dir.z);
+      showToast('Arrived. Jay Maa Mahakali!'); save();
+    }
+  }
+
+  playerPos.copy(ride ? ride.pos : playerGroup.position);
   env.update(state.timeHours, playerPos, elapsed, dt);
   const near = world.lights.map((p) => [p.distanceToSquared(playerPos), p]).sort((a, b) => a[0] - b[0]);
   lamps.forEach((l, i) => { l.position.copy(near[i][1]); l.intensity = 6 + env.state.night * 34; });
   const night = STOPS.find((s) => s.type === 'night'), np = getStopWorldPos(night);
-  sound.dhol(state.started && env.state.night > 0.5 && Math.hypot(state.x - np.x, state.z - np.z) < 45);
+  const evening = state.timeHours >= 19 || state.timeHours < 0.5;
+  world.garba.on = evening;
+  sound.garba(state.started && evening && !darshan.isOpen && Math.hypot(state.x - np.x, state.z - np.z) < 60);
+  world.garba.beat = sound.beat;
 
   // Proximity check for stops
   if (state.started && !state.paused) {
@@ -761,7 +822,9 @@ function animate() {
       }
     });
 
-    if (closest && closestDist < 19) {
+    nearStation = world.ropeway.stations.find((s) => Math.hypot(state.x - s.x, state.z - s.z) < 13) || null;
+    if (closest && closestDist < (closest.isSummit ? 26 : 19)) {
+      nearStation = null;
       state.activeStop = closest;
       activePilgrim = null;
       elPromptText.textContent = `Interact: ${closest.name}`;
@@ -769,6 +832,12 @@ function animate() {
       elMobileInteract.classList.remove('disabled');
     } else {
       state.activeStop = null;
+      if (nearStation) {
+        activePilgrim = null;
+        elPromptText.textContent = nearStation.up ? 'Ride ropeway up' : 'Ride ropeway down';
+        elPrompt.classList.remove('hidden');
+        elMobileInteract.classList.remove('disabled');
+      } else {
       // Check nearby walking pilgrim NPCs to talk to!
       let nearNpc = null;
       let nearNpcDist = 7.5;
@@ -789,6 +858,7 @@ function animate() {
         elPrompt.classList.add('hidden');
         elMobileInteract.classList.add('disabled');
       }
+      }
     }
 
     // HUD updates
@@ -798,7 +868,7 @@ function animate() {
     elNextName.textContent = nextStop.name;
     elNextDist.textContent = `${nextD} m away`;
 
-    const kmDone = Math.max(0, ...STOPS.filter((s) => state.visitedStops.has(s.id)).map((s) => s.km));
+    const kmDone = Math.min(TOTAL_KM, (state.walked / TRAIL_LENGTH) * TOTAL_KM);
     elDist.textContent = `${kmDone.toFixed(1)} / ${TOTAL_KM.toFixed(1)} km`;
     elBarDist.style.width = `${(kmDone / TOTAL_KM) * 100}%`;
 

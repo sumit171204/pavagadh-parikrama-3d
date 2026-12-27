@@ -2,7 +2,7 @@
 // Walked clockwise (hill on the right hand). Angles follow the real compass bearing of each place from the summit;
 // km values are proportional to position on the ring, so treat them as approximate.
 
-export const TRAIL_RADIUS = 145;
+import { trailR, CLIMB } from './layout.js';
 export const TOTAL_KM = 44.0;
 
 export const STOPS = [
@@ -12,7 +12,6 @@ export const STOPS = [
     km: 0.0,
     angle: -1.0123, // bearing 32 deg from north
     day: 1, hour: 6,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xff8c00,
     badge: 'Start • Shakti Shrine',
@@ -31,7 +30,6 @@ export const STOPS = [
     km: 2.9,
     angle: -0.5934, // bearing 56 deg from north
     day: 1, hour: 7.5,
-    radius: TRAIL_RADIUS + 14,
     type: 'camp',
     color: 0x2ecc71,
     badge: 'Seva Camp 1',
@@ -49,7 +47,6 @@ export const STOPS = [
     km: 5.5,
     angle: -0.2269, // bearing 77 deg from north
     day: 1, hour: 9,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xff5722,
     badge: 'Temple Darshan',
@@ -68,7 +65,6 @@ export const STOPS = [
     km: 8.7,
     angle: 0.2269, // bearing 103 deg from north
     day: 1, hour: 11,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xffb300,
     badge: 'Historic Shiva Temple',
@@ -86,7 +82,6 @@ export const STOPS = [
     km: 11.7,
     angle: 0.6632, // bearing 128 deg from north
     day: 1, hour: 13,
-    radius: TRAIL_RADIUS + 15,
     type: 'camp',
     color: 0x2ecc71,
     badge: 'Seva Camp 2 • Maha Prasad',
@@ -104,7 +99,6 @@ export const STOPS = [
     km: 15.2,
     angle: 1.1519, // bearing 156 deg from north
     day: 1, hour: 15,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xe63946,
     badge: 'Forest Devi Shrine',
@@ -123,7 +117,6 @@ export const STOPS = [
     km: 20.9,
     angle: 1.9722, // bearing 203 deg from north
     day: 1, hour: 17.4,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xffb300,
     badge: 'Shiva Temple',
@@ -142,7 +135,6 @@ export const STOPS = [
     km: 25.8,
     angle: 2.6704, // bearing 243 deg from north
     day: 1, hour: 19.6,
-    radius: TRAIL_RADIUS + 22,
     type: 'night',
     color: 0x9b59b6,
     badge: 'Night Halt • Mega Tent City',
@@ -161,7 +153,6 @@ export const STOPS = [
     km: 31.8,
     angle: -2.7576, // bearing 292 deg from north
     day: 2, hour: 8,
-    radius: TRAIL_RADIUS + 14,
     type: 'camp',
     color: 0x2ecc71,
     badge: 'Seva Camp 3 • Refreshment',
@@ -180,7 +171,6 @@ export const STOPS = [
     km: 37.4,
     angle: -1.9548, // bearing 338 deg from north
     day: 2, hour: 10,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xffb300,
     badge: 'Day 2 • Dhaba Dungri',
@@ -200,7 +190,6 @@ export const STOPS = [
     km: 39.5,
     angle: -1.6581, // bearing 355 deg from north
     day: 2, hour: 11.5,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xffb300,
     badge: 'Day 2 • Shiva Temple',
@@ -220,7 +209,6 @@ export const STOPS = [
     km: 41.7,
     angle: -1.3439, // bearing 13 deg from north
     day: 2, hour: 13,
-    radius: TRAIL_RADIUS + 15,
     type: 'temple',
     color: 0xffb300,
     badge: 'Day 2 • Forest Shiva Shrine',
@@ -239,7 +227,6 @@ export const STOPS = [
     km: 44.0,
     angle: -1.0123, // bearing 32 deg from north
     day: 2, hour: 16.5,
-    radius: TRAIL_RADIUS + 14,
     type: 'temple',
     color: 0xff9800,
     badge: 'Purnahuti • Completion',
@@ -256,7 +243,6 @@ export const STOPS = [
     km: 44.0,
     angle: -0.7679, // bearing 46 deg from north
     day: 2, hour: 17.6,
-    radius: 42, // Elevated inner plateau near summit of Pavagadh Hill!
     isSummit: true, optional: true,
     type: 'temple',
     color: 0xffd700,
@@ -272,6 +258,12 @@ export const STOPS = [
     ]
   }
 ];
+
+const OFF = {'vagheshwari-start': 16, 'camp-taleti': 15, 'taplalav-hanuman': 48, 'chhatardivav-shiv': -45, 'camp-jungle': 17, 'kot-kali': 62, 'siddhnath-shiv': -52, 'tajpur-night-stay': 40, 'camp-chhas': -16, 'kedareshwar-shiv': 55, 'gupteshwar-shiv': -42, 'khuneshwar-shiv': 34, 'vagheshwari-finish': 16, 'mahakali-summit': 0};
+for (const s of STOPS) {
+  s.off = OFF[s.id];
+  if (s.isSummit) { s.angle = CLIMB; s.radius = 6; } else s.radius = trailR(s.angle) + s.off;
+}
 
 export function getStopWorldPos(stop) {
   return {

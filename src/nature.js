@@ -1,19 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { STOPS, TRAIL_RADIUS, getStopWorldPos } from './data.js';
-import { getTerrainHeight, LAKES, STAIR_ANGLE, ROPE_ANGLE, noise } from './terrain.js';
+import { getTerrainHeight, reserved, noise } from './terrain.js';
+import { trailPoint } from './layout.js';
 import { leafTexture, grassTexture } from './textures.js';
 import { std } from './geo.js';
-
-const stops = STOPS.map((s) => ({ ...s, ...getStopWorldPos(s) }));
-export function blocked(x, z, pad = 0) {
-  const r = Math.hypot(x, z), a = Math.atan2(z, x);
-  const gap = (b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) * r;
-  if (Math.abs(r - TRAIL_RADIUS) < 7 + pad) return true;
-  if (r < TRAIL_RADIUS && (gap(STAIR_ANGLE) < 5 + pad || gap(ROPE_ANGLE) < 5 + pad)) return true;
-  if (LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.size + 2 + pad)) return true;
-  return stops.some((s) => Math.hypot(x - s.x, z - s.z) < (s.type === 'night' ? 22 : 13) + pad);
-}
 
 const windUniform = { value: 0 };
 function swaying(mat, strength) {
@@ -74,6 +64,7 @@ function instanced(scene, geo, mat, list, shadow) {
   scene.add(mesh);
   return mesh;
 }
+const along = (o0, o1) => { const p = trailPoint(Math.random() * Math.PI * 2, o0 + Math.random() * (o1 - o0)); return [p.x, p.z]; };
 const ring = (r0, r1) => {
   const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0);
   return [Math.cos(a) * r, Math.sin(a) * r];
@@ -86,9 +77,9 @@ export function buildNature(scene, high) {
   const leafMats = ['#ffffff', '#cfe0a8'].map((c) =>
     swaying(new THREE.MeshStandardMaterial({ map: leaf, color: c, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 }), 0.012));
   leafMats.forEach((lm, v) => {
-    const list = scatter(high ? 420 : 210, () => {
-      const [x, z] = Math.random() < 0.55 ? ring(60, 132) : ring(154, 250);
-      if (blocked(x, z, 4)) return null;
+    const list = scatter(high ? 1500 : 650, () => {
+      const [x, z] = Math.random() < 0.45 ? ring(45, 370) : along(-70, 130);
+      if (reserved(x, z, 3)) return null;
       return { x, y: getTerrainHeight(x, z) - 0.3, z, s: 0.65 + Math.random() * 0.75, h: 0.85 + Math.random() * 0.4 };
     });
     instanced(scene, trunkGeo, bark, list, high);
@@ -100,11 +91,9 @@ export function buildNature(scene, high) {
   const nr = tuft.attributes.normal;
   for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
   const grass = swaying(new THREE.MeshStandardMaterial({ map: grassTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1 }), 0.14);
-  instanced(scene, tuft, grass, scatter(high ? 16000 : 5000, () => {
-    const [x, z] = Math.random() < 0.7 ? ring(125, 175) : ring(55, 125);
-    if (Math.abs(Math.hypot(x, z) - TRAIL_RADIUS) < 6 || LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.size + 1)) return null;
-    if (noise(x * 0.12, z * 0.12) < 0.4) return null;
-    if (stops.some((st) => Math.hypot(x - st.x, z - st.z) < (st.type === 'night' ? 19 : 9))) return null;
+  instanced(scene, tuft, grass, scatter(high ? 34000 : 11000, () => {
+    const [x, z] = Math.random() < 0.8 ? along(-32, 32) : ring(40, 380);
+    if (reserved(x, z, -2) || noise(x * 0.12, z * 0.12) < 0.4) return null;
     return { x, y: getTerrainHeight(x, z) - 0.05, z, s: 0.6 + Math.random() * 0.8, h: 0.7 + Math.random() * 0.7 };
   }), false);
 
@@ -115,9 +104,9 @@ export function buildNature(scene, high) {
     p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.7, p.getZ(i) * k);
   }
   rockGeo.computeVertexNormals();
-  instanced(scene, rockGeo, std('#86705c', { roughness: 0.95, flatShading: true }), scatter(high ? 380 : 180, () => {
-    const [x, z] = ring(28, 200);
-    if (blocked(x, z, 1)) return null;
+  instanced(scene, rockGeo, std('#86705c', { roughness: 0.95, flatShading: true }), scatter(high ? 900 : 400, () => {
+    const [x, z] = ring(40, 520);
+    if (reserved(x, z, 1)) return null;
     return { x, y: getTerrainHeight(x, z), z, s: 0.5 + Math.random() ** 3 * 2.8, h: 0.8 + Math.random() * 0.7 };
   }), high);
 

@@ -84,7 +84,7 @@ export function createEnvironment(scene, renderer, camera, high) {
     hemi.color.copy(C('#4a5c99')).lerp(C('#dcecff'), day);
     scene.fog.color.copy(C('#111a33')).lerp(C('#b9d0de'), day).lerp(C('#e8a06a'), warm * 0.65).lerp(C('#8c98a0'), wet * day);
     const mist = Math.max(0, 1 - Math.abs(hours - 6.3) / 2);
-    scene.fog.density = 0.0028 + mist * 0.0032 + wet * 0.004;
+    scene.fog.density = 0.0014 + mist * 0.0022 + wet * 0.004;
 
     stars.material.opacity = (1 - day) * (1 - wet); stars.position.copy(player);
     moon.material.opacity = (1 - day) * (1 - wet * 0.8); moon.position.copy(player).add(new THREE.Vector3(-180, 240, -300));

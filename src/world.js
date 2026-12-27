@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water.js';
-import { STOPS, TRAIL_RADIUS, getStopWorldPos } from './data.js';
-import { buildTerrain, getTerrainHeight, LAKES, STAIR_ANGLE, ROPE_ANGLE } from './terrain.js';
+import { STOPS, getStopWorldPos } from './data.js';
+import { buildTerrain, getTerrainHeight, LAKES } from './terrain.js';
+import { trailR, trailPoint, CLIMB, CLIMB_PATH, SUMMIT, TERRACE, MACHI, nearPath } from './layout.js';
+import { buildRopeway } from './ropeway.js';
+import { buildAnimals } from './animals.js';
 import { buildNature } from './nature.js';
 import { createTemple, createFlag, waveFlag, diya, kalash } from './temples.js';
 import { createPilgrimCharacter, walkPose } from './people.js';
@@ -14,10 +17,10 @@ export const IDOL = {
   'vagheshwari-start': 'devi', 'taplalav-hanuman': 'hanuman', 'chhatardivav-shiv': 'shiva', 'kot-kali': 'devi',
   'siddhnath-shiv': 'shiva', 'kedareshwar-shiv': 'shiva', 'gupteshwar-shiv': 'shiva', 'khuneshwar-shiv': 'shiva', 'mahakali-summit': 'devi', 'vagheshwari-finish': 'devi'
 };
-const templeScale = (s) => (s.isSummit ? 1.45 : 1);
+const templeScale = (s) => (s.isSummit ? 1.8 : 1);
 /** Unit vector pointing out of the shrine's front door. The summit shrine faces its stairway. */
 export function facing(stop) {
-  const d = stop.isSummit ? 1 : -1;
+  const d = stop.isSummit || stop.off < 0 ? 1 : -1;
   return { x: Math.cos(stop.angle) * d, z: Math.sin(stop.angle) * d };
 }
 const temples = STOPS.filter((s) => s.type === 'temple' && s.id !== 'vagheshwari-finish')
@@ -92,48 +95,70 @@ export function buildWorld(scene, high) {
     scene.add(b.build(false));
   }
 
-  // ---- summit stairway with railings ----
-  {
-    const b = new Builder(), c = Math.cos(STAIR_ANGLE), s = Math.sin(STAIR_ANGLE);
-    let prev = null;
-    for (let r = TRAIL_RADIUS - 7; r > 57; r -= 0.7) {
-      const y = getTerrainHeight(c * r, s * r);
-      b.add(box(1.1, 3.4, 4.4), stone, c * r, y - 1.6, s * r, 0, -STAIR_ANGLE);
-      for (const side of [-2.4, 2.4]) {
-        const x = c * r - s * side, z = s * r + c * side;
-        if (Math.round(r * 10) % 21 < 7) b.add(cyl(0.07, 0.07, 1.2, 6), steel, x, y + 0.6, z);
-        if (prev) b.add(cyl(0.045, 0.045, Math.hypot(0.7, y - prev), 5), steel, x + c * 0.35, (y + prev) / 2 + 1.15, z + s * 0.35, 0, -STAIR_ANGLE, -Math.atan2(0.7, y - prev));
-      }
-      prev = y;
-    }
-    scene.add(b.build(false));
-  }
-
-  // ---- ropeway ----
+  // ---- stone steps and railings up the climbing route ----
   const metal = std('#5c646c', { metalness: 0.7, roughness: 0.4 });
-  const points = [];
   {
     const b = new Builder();
-    for (let i = 0; i < 6; i++) {
-      const r = THREE.MathUtils.lerp(TRAIL_RADIUS - 14, 40, i / 5), x = Math.cos(ROPE_ANGLE) * r, z = Math.sin(ROPE_ANGLE) * r;
-      const y = getTerrainHeight(x, z);
-      for (const d of [-0.7, 0.7]) b.add(cyl(0.16, 0.24, 9.6, 6), metal, x + d * 0.8, y + 4.6, z - d * 0.6, d * 0.08, 0, d * 0.1);
-      b.add(box(4, 0.4, 0.4), metal, x, y + 9.3, z, 0, -ROPE_ANGLE);
-      points.push(new THREE.Vector3(x, y + 9.3, z));
+    for (let i = 1; i < CLIMB_PATH.length; i++) {
+      const p = CLIMB_PATH[i - 1], q = CLIMB_PATH[i];
+      const len = Math.hypot(q.x - p.x, q.z - p.z), yaw = Math.atan2(q.x - p.x, q.z - p.z), steep = Math.abs(q.h - p.h) > 2;
+      if (!steep) continue;
+      for (let d = 0; d < len; d += 0.8) {
+        const x = p.x + ((q.x - p.x) * d) / len, z = p.z + ((q.z - p.z) * d) / len, y = getTerrainHeight(x, z);
+        b.add(box(5.4, 1.8, 0.95), stone, x, y - 0.78, z, 0, yaw);
+        if (Math.round(d / 0.8) % 4 === 0) for (const s of [-3, 3]) {
+          const rx = x + Math.cos(yaw) * s, rz = z - Math.sin(yaw) * s;
+          b.add(cyl(0.08, 0.08, 1.3, 6), metal, rx, getTerrainHeight(rx, rz) + 0.6, rz);
+        }
+      }
     }
-    scene.add(b.build(false));
+    // summit and middle terraces: paving, parapet, retaining wall
+    const pave = std('#ffffff', { map: stoneTexture('#d9c3a0', 10, 10) }), wall = std('#ffffff', { map: stoneTexture('#8f6f55', 20, 3) });
+    const red = std('#b9432a'), gold = std('#ffc53d', { metalness: 0.9, roughness: 0.3 });
+    for (const t of [SUMMIT, TERRACE]) {
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(t.r, 64).rotateX(-Math.PI / 2), pave);
+      floor.position.set(t.x, t.h + 0.12, t.z); floor.receiveShadow = true; scene.add(floor);
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(t.r + 0.4, t.r + 3, 11, 64, 1, true), wall);
+      drum.position.set(t.x, t.h - 5.45, t.z); drum.material.side = THREE.DoubleSide;
+      // leave the walls open where the stairs come through
+      const idx = drum.geometry.index.array, pos = drum.geometry.attributes.position, keep = [];
+      for (let k = 0; k < idx.length; k += 3) {
+        const x = t.x + pos.getX(idx[k]), z = t.z + pos.getZ(idx[k]);
+        if (nearPath(CLIMB_PATH, x, z).d > 6) keep.push(idx[k], idx[k + 1], idx[k + 2]);
+      }
+      drum.geometry.setIndex(keep); scene.add(drum);
+      const n = Math.round(t.r * 2.2);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2, x = t.x + Math.cos(a) * t.r, z = t.z + Math.sin(a) * t.r;
+        if (nearPath(CLIMB_PATH, x, z).d < 4.5) continue;
+        b.add(box(0.5, 1.3, 0.5), red, x, t.h + 0.65, z, 0, -a);
+        b.add(box(0.25, 0.2, 2.8), stone, x, t.h + 1.2, z, 0, -a);
+        if (k % 6 === 0) kalash(b, x, t.h + 1.3, z, 0.4);
+      }
+    }
+    // rows of prasad and chunri shops on the terrace and at Machi
+    const awn = ['#d50032', '#ff9a0a', '#1565c0'].map((c) => std(c));
+    for (const [t, count, rad] of [[TERRACE, 8, TERRACE.r - 4], [MACHI, 14, MACHI.r - 6], [SUMMIT, 6, SUMMIT.r - 4]]) {
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + 0.25, x = t.x + Math.cos(a) * rad, z = t.z + Math.sin(a) * rad, yaw = Math.atan2(t.x - x, t.z - z);
+        if (nearPath(CLIMB_PATH, x, z).d < 7) continue;
+        const s = new Builder();
+        s.add(box(3.6, 1, 1.4), wood, 0, 0.5, 0); s.add(box(4, 0.15, 3), awn[k % 3], 0, 2.9, -0.2, 0.18);
+        for (const px of [-1.8, 1.8]) s.add(cyl(0.07, 0.07, 2.9, 6), wood, px, 1.45, -0.9);
+        for (let m = 0; m < 9; m++) s.add(ball(0.18, 8), awn[(m + k) % 3], -1.4 + m * 0.35, 1.18, 0.2);
+        const g = s.build(); g.position.set(x, t.h, z); g.rotation.y = yaw; scene.add(g);
+      }
+    }
+    // tall dhwaja and lamp posts that frame the temple courtyard
+    for (const d of [-13, 13]) {
+      const x = SUMMIT.x + Math.cos(CLIMB) * 16 - Math.sin(CLIMB) * d, z = SUMMIT.z + Math.sin(CLIMB) * 16 + Math.cos(CLIMB) * d;
+      b.add(cyl(0.16, 0.24, 12, 8), gold, x, SUMMIT.h + 6, z);
+      const f = createFlag(5, 2.4); f.position.set(x, SUMMIT.h + 10.6, z); scene.add(f); flags.push(f);
+    }
+    scene.add(b.build());
   }
-  const ropeCurve = new THREE.CatmullRomCurve3(points);
-  scene.add(new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 80, 0.07, 5), std('#1c1c1c')));
-  const cars = [0, 0.33, 0.66].map((t, i) => {
-    const b = new Builder(), paint = std(['#e8590c', '#f1c40f', '#c0392b'][i], { roughness: 0.3, metalness: 0.3 });
-    b.add(cyl(0.07, 0.07, 1.4, 6), metal, 0, -0.7, 0);
-    b.add(cyl(1.2, 1.35, 0.3, 8), paint, 0, -1.5, 0);
-    b.add(cyl(1.25, 1.1, 0.8, 8), paint, 0, -2.95, 0);
-    b.add(cyl(1.15, 1.15, 1, 8), std('#8fd3f4', { transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.5 }), 0, -2.1, 0);
-    const car = b.build(); scene.add(car);
-    return { car, t, dir: 1 };
-  });
+  const ropeway = buildRopeway(scene);
+  const animated = buildAnimals(scene, high);
 
   // ---- camps ----
   function camp() {
@@ -215,8 +240,8 @@ export function buildWorld(scene, high) {
   // ---- roadside stalls and dhwaja posts along the trail ----
   {
     const b = new Builder(), coconut = std('#8d6e47'), chunri = std('#d50032'), flower = std('#ff9a0a');
-    for (let i = 0; i < 10; i++) {
-      const a = i * 0.628 + 0.31, r = TRAIL_RADIUS - 7.5, x = Math.cos(a) * r, z = Math.sin(a) * r, yaw = Math.atan2(Math.cos(a), Math.sin(a));
+    for (let i = 0; i < 26; i++) {
+      const a = i * 0.2417 + 0.31, r = trailR(a) - 8, x = Math.cos(a) * r, z = Math.sin(a) * r, yaw = Math.atan2(Math.cos(a), Math.sin(a));
       const s = new Builder();
       s.add(box(3.4, 0.9, 1.3), wood, 0, 0.45, 0);
       for (const px of [-1.7, 1.7]) for (const pz of [-0.8, 0.8]) s.add(cyl(0.06, 0.06, 2.7, 6), wood, px, 1.35, pz);
@@ -225,35 +250,41 @@ export function buildWorld(scene, high) {
       for (let k = 0; k < 7; k++) s.add(box(0.16, 1, 0.04), k % 2 ? chunri : flower, -1.4 + k * 0.45, 2.1, 0.85);
       const g = s.build(); g.position.set(x, getTerrainHeight(x, z), z); g.rotation.y = yaw; scene.add(g);
     }
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2 + 0.05, r = TRAIL_RADIUS + 6.3, x = Math.cos(a) * r, z = Math.sin(a) * r, y = getTerrainHeight(x, z);
+    for (let i = 0; i < 100; i++) {
+      const a = (i / 100) * Math.PI * 2 + 0.05, r = trailR(a) + 7, x = Math.cos(a) * r, z = Math.sin(a) * r, y = getTerrainHeight(x, z);
       if (STOPS.some((s) => { const p = getStopWorldPos(s); return Math.hypot(x - p.x, z - p.z) < 16; })) continue;
       b.add(cyl(0.06, 0.08, 4, 6), wood, x, y + 2, z);
       const f = createFlag(1.6, 0.85); f.position.set(x, y + 3.5, z); scene.add(f); flags.push(f);
     }
     scene.add(b.build());
+    // km stones along the route
+    const start = STOPS[0].angle;
+    for (let km = 4; km < 44; km += 4) {
+      const a = start + (km / 44) * Math.PI * 2, p = trailPoint(a, 6.5);
+      const c = document.createElement('canvas'); c.width = 256; c.height = 160;
+      const g2 = c.getContext('2d'); g2.fillStyle = '#f6c945'; g2.fillRect(0, 0, 256, 160); g2.fillStyle = '#3a1d0a'; g2.textAlign = 'center';
+      g2.font = 'bold 56px sans-serif'; g2.fillText(`${km} km`, 128, 70); g2.font = '30px sans-serif'; g2.fillText('જય માતાજી', 128, 125);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(2, 1.25, 0.2), new THREE.MeshStandardMaterial({ map: tex }));
+      sign.position.set(p.x, getTerrainHeight(p.x, p.z) + 1, p.z); sign.rotation.y = -a; scene.add(sign);
+    }
   }
 
   // ---- walking sangh ----
-  const count = high ? 46 : 24;
+  const count = high ? 80 : 40;
   for (let i = 0; i < count; i++) {
     const c = villager(i, { hasStick: i % 4 === 1, hasFlag: i % 6 === 2, hasPack: i % 3 === 1 });
     scene.add(c.root);
     const group = Math.floor(i / 4);
     pilgrims.push({ mesh: c.root, char: c, angle: (group / Math.ceil(count / 4)) * Math.PI * 2 + (i % 4) * 0.011,
-      speed: 0.008 + (group % 3) * 0.0015, radiusOffset: ((i % 4) - 1.5) * 1.3, phase: i });
+      speed: 0.0028 + (group % 3) * 0.0005, radiusOffset: ((i % 4) - 1.5) * 1.3, phase: i });
   }
 
-  // ---- cows, monkeys, peacocks ----
+  // ---- monkeys and peacocks ----
   function animal(kind) {
     const b = new Builder(), legs = [];
-    const coat = std({ cow: '#e8ded0', monkey: '#9b8a74', peacock: '#0b5fa5' }[kind]), dk = std('#2b211b');
-    if (kind === 'cow') {
-      b.add(ball(0.55), coat, 0, 1.05, 0, 0, 0, 0, 0.9, 1, 1.7); b.add(ball(0.28), coat, 0, 1.6, 0.35);
-      b.add(ball(0.3), coat, 0, 1.45, 1.05, 0.4, 0, 0, 0.8, 0.8, 1.25); b.add(ball(0.17), dk, 0, 1.3, 1.35);
-      for (const x of [-0.2, 0.2]) b.add(cyl(0, 0.06, 0.35, 6), dk, x, 1.78, 0.95, 0, 0, -x * 2);
-      for (const x of [-0.3, 0.3]) for (const z of [-0.6, 0.6]) b.add(cyl(0.11, 0.07, 0.8, 8), coat, x, 0.4, z);
-    } else if (kind === 'monkey') {
+    const coat = std({ monkey: '#9b8a74', peacock: '#0b5fa5' }[kind]), dk = std('#2b211b');
+    if (kind === 'monkey') {
       b.add(ball(0.24), coat, 0, 0.45, 0, -0.5, 0, 0, 1, 1.3, 1); b.add(ball(0.16), coat, 0, 0.86, 0.1); b.add(ball(0.1), dk, 0, 0.84, 0.21);
       b.add(new THREE.TorusGeometry(0.34, 0.04, 6, 16, 4), coat, 0, 0.45, -0.45, 0, Math.PI / 2, 0);
       for (const x of [-0.17, 0.17]) b.add(cyl(0.06, 0.04, 0.45, 6), coat, x, 0.22, 0.2, -0.3);
@@ -266,9 +297,9 @@ export function buildWorld(scene, high) {
     }
     return b.build();
   }
-  [['cow', 8], ['monkey', 14], ['peacock', 8]].forEach(([kind, n]) => {
+  [['monkey', 30], ['peacock', 18]].forEach(([kind, n]) => {
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + n, r = kind === 'monkey' && i % 2 ? TRAIL_RADIUS - 9 : TRAIL_RADIUS + 9.5;
+      const a = (i / n) * Math.PI * 2 + n, r = trailR(a) + (kind === 'monkey' && i % 2 ? -10 : 10);
       const x = Math.cos(a) * r, z = Math.sin(a) * r, o = animal(kind);
       o.position.set(x, getTerrainHeight(x, z), z); o.rotation.y = Math.random() * 7; scene.add(o);
       animals.push({ o, kind, y: o.position.y, yaw: o.rotation.y, p: Math.random() * 7 });
@@ -289,27 +320,31 @@ export function buildWorld(scene, high) {
     waters.forEach((w) => { w.material.uniforms.time.value += dt * 0.5; });
     normals.offset.set(t * 0.012, t * 0.008);
     flags.forEach((f) => { if (f.getWorldPosition(tmp).distanceToSquared(player) < 130 * 130) waveFlag(f, t + tmp.x); });
-    cars.forEach((c) => {
-      c.t += dt * 0.025 * c.dir;
-      if (c.t > 0.99) c.dir = -1; if (c.t < 0.01) c.dir = 1;
-      ropeCurve.getPointAt(THREE.MathUtils.clamp(c.t, 0, 1), c.car.position);
-    });
     fire.forEach((f) => {
       const k = (t * 0.9 + f.p) % 1;
       f.s.position.set(f.x * (1 - k), 0.4 + k * 3, f.z * (1 - k));
       f.s.scale.setScalar(1.5 * (1 - k) + 0.15); f.s.material.opacity = 1 - k * 0.8;
     });
+    animated.update(dt, player);
     devotees.forEach((d) => {
       const c = d.c;
+      // garba and dayro happen only in the evening; otherwise people rest
+      if (d.mode === 'garba' && !garba.on) {
+        c.root.position.set(Math.cos(d.a) * 9, 0, Math.sin(d.a) * 9);
+        c.root.rotation.y = -d.a - Math.PI / 2;
+        walkPose(c, 0, 0);
+        return;
+      }
+      if (d.mode === 'sing' && !garba.on) { walkPose(c, 0, 0); c.bodyPivot.rotation.z = 0; return; }
       if (d.mode === 'idle') c.bodyPivot.rotation.y = Math.sin(t * 0.5 + c.root.position.x) * 0.3;
       else if (d.mode === 'sing') {
         c.rightArm.rotation.x = -0.9 + Math.sin(t * 6 + d.p) * 0.3; c.rightElbow.rotation.x = -1;
         c.bodyPivot.rotation.z = Math.sin(t * 3 + d.p) * 0.07;
       } else {
-        const a = d.a + t * 0.22, clap = Math.abs(Math.sin(t * 3.4));
-        c.root.position.set(Math.cos(a) * 6.5, Math.abs(Math.sin(t * 3.4)) * 0.14, Math.sin(a) * 6.5);
-        c.root.rotation.y = -a + Math.sin(t * 1.7) * 0.9;
-        walkPose(c, t * 6.8, 0.45);
+        const beat = garba.beat, a = d.a + beat * 0.07, clap = Math.abs(Math.sin((beat * Math.PI) / 3)); // clap every third beat
+        c.root.position.set(Math.cos(a) * 6.5, Math.abs(Math.sin(beat * Math.PI)) * 0.14, Math.sin(a) * 6.5);
+        c.root.rotation.y = -a + Math.sin((beat * Math.PI) / 3) * 1.1;
+        walkPose(c, beat * Math.PI, 0.45);
         for (const [arm, el, s] of [[c.leftArm, c.leftElbow, 1], [c.rightArm, c.rightElbow, -1]]) {
           arm.rotation.set(-1.25, 0, s * (0.15 + clap * 0.55)); el.rotation.x = -0.7;
         }
@@ -328,5 +363,6 @@ export function buildWorld(scene, high) {
   });
 
   const tmp = new THREE.Vector3();
-  return { pilgrims, stopObjs, lights, update: (t, dt, player) => updates.forEach((u) => u(t, dt, player)) };
+  const garba = { on: false, beat: 0 };
+  return { pilgrims, stopObjs, lights, ropeway, garba, update: (t, dt, player) => updates.forEach((u) => u(t, dt, player)) };
 }
