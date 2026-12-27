@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Pavagadh Parikrama 3D v3</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Title / Landing Overlay -->
+  <div id="start-screen" class="overlay">
+    <div class="start-card">
+      <div class="emblem">ॐ</div>
+      <h1>PAVAGADH PARIKRAMA 3D</h1>
+      <p class="subtitle">Version 3</p>
+      <p class="subtitle">Jay Maa Mahakali • 44 km Sacred Circumambulation</p>
+      <p class="desc">
+        Walk the 2-day pilgrimage around the holy hill of Pavagadh, with the hill always on your right hand.
+        Visit the temples on the route, receive Maha Prasad at the seva camps, rest the night at Tajpura Narayan Dham with bhajans and a campfire, and climb up for Maa Mahakali's darshan.
+      </p>
+      <div class="start-features">
+        <span>🛕 9 Temples</span>
+        <span>⛺ 3 Seva Camps</span>
+        <span>🔥 Tajpura Night Stay</span>
+        <span>🚡 Ropeway</span>
+      </div>
+      <button id="btn-start" class="btn-primary">Begin Parikrama (જય માતાજી)</button>
+      <div class="controls-hint">
+        <b>WASD / Arrows</b> Walk &nbsp;|&nbsp; <b>Shift</b> Brisk Walk &nbsp;|&nbsp; <b>Mouse Drag</b> Look &nbsp;|&nbsp; <b>E</b> Interact / Ritual &nbsp;|&nbsp; <b>V</b> Camera &nbsp;|&nbsp; <b>T</b> Time
+      </div>
+    </div>
+  </div>
+
+  <!-- Active HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Left: Journey Stats -->
+    <div class="hud-panel hud-top-left">
+      <div class="hud-title">
+        <span class="dot"></span>
+        <span id="hud-day-label">Day 1 • Morning</span>
+        <span id="hud-clock" class="clock">06:00</span>
+      </div>
+      <div class="stat-row">
+        <span>Distance</span>
+        <span id="hud-distance">0.0 / 44.0 km</span>
+      </div>
+      <div class="progress-bar"><div id="bar-distance" class="progress-fill gold"></div></div>
+
+      <div class="stat-row">
+        <span>Stamina</span>
+        <span id="hud-stamina">100%</span>
+      </div>
+      <div class="progress-bar"><div id="bar-stamina" class="progress-fill green"></div></div>
+
+      <div class="stat-row">
+        <span>Hydration</span>
+        <span id="hud-water">100%</span>
+      </div>
+      <div class="progress-bar"><div id="bar-water" class="progress-fill blue"></div></div>
+
+      <div class="stat-row mini">
+        <span>🙏 Punya (Devotion): <b id="hud-punya">0</b></span>
+        <span>🛕 Stops: <b id="hud-stops">0/14</b></span>
+      </div>
+      <div class="next-objective">
+        <span class="label">NEXT STOP</span>
+        <div id="hud-next-name">Vagheshwari Mata Mandir</div>
+        <div id="hud-next-dist" class="dist">12 m ahead</div>
+      </div>
+    </div>
+
+    <!-- Top Right: Mini-map -->
+    <div class="hud-panel hud-top-right">
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <div class="minimap-legend">
+        <span><i class="lg temple"></i>Temple</span>
+        <span><i class="lg camp"></i>Camp</span>
+        <span><i class="lg night"></i>Night Stay</span>
+        <span><i class="lg you"></i>You</span>
+      </div>
+    </div>
+
+    <!-- Center Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Bottom Center: Context Prompt -->
+    <div id="prompt" class="prompt hidden">
+      <span class="key">E</span>
+      <span id="prompt-text">Perform Darshan</span>
+    </div>
+
+    <!-- Bottom Right: Quick Controls -->
+    <div class="hud-controls">
+      <button id="btn-cam" title="Toggle 3rd / 1st Person (V)">🎥 Cam</button>
+      <button id="btn-time" title="Advance Time of Day (T)">🌅 Time</button>
+      <button id="btn-teleport" title="Fast-travel to Next Stop (N)">🧭 Next</button>
+      <button id="btn-sound" title="Toggle Audio">🔊 Audio</button>
+      <button id="btn-guide" title="Route Guide (G)">📜 Stops</button>
+      <button id="btn-rain" title="Monsoon rain (R)">🌧️ Rain</button>
+      <button id="btn-photo" title="Save a photo (P)">📸 Photo</button>
+      <button id="btn-quality" title="Graphics quality">✨ Quality</button>
+    </div>
+
+    <!-- Mobile Touch Controls (auto-shown on touch / small screens) -->
+    <div id="mobile-controls" class="mobile-controls">
+      <div id="joystick-base" class="joystick-base" aria-label="Walk Joystick">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+      <div class="mobile-actions">
+        <button id="btn-mobile-run" class="mobile-btn small">🏃 Run</button>
+        <button id="btn-mobile-interact" class="mobile-btn primary disabled">🙏 E</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interaction / Ritual Modal -->
+  <div id="modal" class="overlay hidden">
+    <div class="modal-card">
+      <div id="modal-badge" class="badge">Temple Darshan</div>
+      <h2 id="modal-title">Vagheshwari Mata Mandir</h2>
+      <p id="modal-subtitle" class="subtitle"></p>
+      <button id="btn-darshan" class="btn-primary hidden">🙏 દર્શન કરો · Enter for Darshan</button>
+      <p id="modal-desc" class="desc"></p>
+      <div id="modal-actions" class="modal-actions"></div>
+      <button id="btn-modal-close" class="btn-secondary">Close &amp; Continue Walking</button>
+    </div>
+  </div>
+
+  <!-- Stops / Route Guide Modal -->
+  <div id="guide-modal" class="overlay hidden">
+    <div class="modal-card wide">
+      <div class="badge">Pavagadh Parikrama Route Guide (44 km)</div>
+      <h2>All Temples, Seva Camps &amp; Night Stay</h2>
+      <div id="guide-list" class="guide-list"></div>
+      <button id="btn-guide-close" class="btn-primary">Back to Pilgrimage</button>
+    </div>
+  </div>
+
+  <!-- Completion Modal -->
+  <div id="complete-modal" class="overlay hidden">
+    <div class="modal-card">
+      <div class="emblem">🪔</div>
+      <h2>Parikrama Sampurna!</h2>
+      <p class="subtitle">Jay Maa Mahakali • Sacred 44 km Circle Completed</p>
+      <p id="sum-text" class="desc"></p>
+      <div class="summary-stats">
+        <div><b id="sum-punya">0</b><span>Punya Earned</span></div>
+        <div><b id="sum-stops">14/14</b><span>Stops Visited</span></div>
+        <div><b id="sum-time">2 Days</b><span>Journey</span></div>
+      </div>
+      <button id="btn-continue" class="btn-primary">Keep Exploring</button>
+      <button id="btn-restart" class="btn-secondary">Start Again</button>
+    </div>
+  </div>
+
+  <!-- Darshan sanctum -->
+  <div id="darshan" class="darshan hidden">
+    <button id="d-close" class="d-close" aria-label="Close darshan">✕</button>
+    <h2 id="d-title"></h2>
+    <p id="d-mantra"></p>
+    <div id="d-stage" class="d-stage">
+      <button id="d-bell" class="d-bell" aria-label="Ring the bell">
+        <svg viewBox="0 0 100 170"><defs><linearGradient id="bg" x1="0" x2="1"><stop offset="0" stop-color="#7a5410"/><stop offset=".4" stop-color="#ffe08a"/><stop offset=".7" stop-color="#d9a32c"/><stop offset="1" stop-color="#6b470c"/></linearGradient></defs>
+          <path d="M50 0V68" stroke="#b8872a" stroke-width="5" stroke-dasharray="9 3"/><circle cx="50" cy="73" r="9" fill="url(#bg)"/>
+          <path d="M50 79C27 81 25 102 23 122C21 137 12 141 7 149H93C88 141 79 137 77 122C75 102 73 81 50 79Z" fill="url(#bg)"/>
+          <rect x="5" y="147" width="90" height="9" rx="4.5" fill="url(#bg)"/><circle cx="50" cy="164" r="7" fill="url(#bg)"/></svg>
+      </button>
+      <div class="d-frame"><img id="d-img" alt="Deity darshan" /></div>
+      <div class="d-diya left">🪔</div><div class="d-diya right">🪔</div>
+      <div id="d-thali" class="d-thali hidden"><i></i><i></i><i></i></div>
+    </div>
+    <div id="d-status" class="d-status"></div>
+    <div class="d-actions">
+      <button id="d-aarti" class="action-btn">🪔 આરતી</button>
+      <button id="d-flower" class="action-btn">🌺 પુષ્પ</button>
+      <button id="d-offer" class="action-btn">🥥 શ્રીફળ</button>
+      <button id="d-shankh" class="action-btn">🐚 શંખ</button>
+    </div>
+    <small id="d-credit"></small>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
