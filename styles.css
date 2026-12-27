@@ -696,6 +696,7 @@ h2 {
   background: radial-gradient(circle at 50% 40%, #7a1c08 0, #2b0802 55%, #0d0301 100%); }
 .darshan h2 { font-size: clamp(20px, 5vw, 30px); margin: 0 40px; }
 .darshan p { margin: 0; color: #ffcf6b; }
+@media (min-width: 769px) and (max-width: 900px) { .prompt { bottom: 190px !important; } }
 .d-stage { position: relative; width: min(94vw, 520px); height: min(62dvh, 600px); min-height: 300px; flex-shrink: 0; touch-action: none; user-select: none; }
 .d-frame { position: absolute; inset: 9% 9% 0; border: 8px solid #d9a32c; border-radius: 50% 50% 12px 12px / 30% 30% 12px 12px; overflow: hidden;
   background: #220700; box-shadow: 0 0 45px #ffb02e99, inset 0 0 30px #000; }
@@ -738,3 +739,5 @@ h2 {
 @media (min-width: 769px) and (max-width: 1340px) { .prompt { bottom: 118px !important; } }
 @media (max-width: 768px) { .toast { top: calc(178px + env(safe-area-inset-top)) !important; } }
 @media (min-width: 769px) and (max-width: 1100px) { .toast { top: 14px !important; max-width: calc(100vw - 580px); } }
+
+@media (max-width: 768px) { .hud-controls { bottom: 200px !important; right: 8px !important; } .prompt { bottom: 250px !important; } }

@@ -43,6 +43,13 @@ Then open **`http://localhost:8080`**.
 
 ---
 
+## New in this update
+
+- Winding route about three times longer, temples on side paths, km stones
+- Rideable ropeway (Machi to upper station), stepped climbing route, two-level summit
+- Evening-only garba with synthesized music (or your own `assets/audio/garba.mp3`)
+- Visible drinking and eating; animated cows, dogs, sheep, horses (see `assets/models/CREDITS.txt`)
+
 ## 🎮 Controls
 
 | Action | Desktop | Mobile |

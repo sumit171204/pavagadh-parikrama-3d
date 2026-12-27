@@ -192,21 +192,71 @@ export class SoundEngine {
     }
   }
 
-  // Keherwa-style dhol loop for the Dayro / garba ground
-  dhol(on) {
-    if (on && !this.dholTimer) {
-      let i = 0;
-      this.dholTimer = setInterval(() => {
-        const s = i++ % 8;
-        if ([0, 3, 4].includes(s)) this.thump(s === 0 ? 75 : 95, 0.22);
-        if ([2, 5, 6, 7].includes(s)) this.noiseHit(1400, 0.08, 0.05);
-      }, 220);
-    } else if (!on && this.dholTimer) { clearInterval(this.dholTimer); this.dholTimer = null; }
+  /** Garba: 6-beat hinch dhol, three-clap taali and a reed melody. Returns the current beat. */
+  garba(on) {
+    if (on && !this.garbaTimer) {
+      if (this.track === undefined) { // a real recording in assets/audio/garba.mp3 takes priority
+        this.track = new Audio('assets/audio/garba.mp3'); this.track.loop = true;
+        this.track.onerror = () => { this.track = null; };
+      }
+      this.beatLen = 0.24; this.step = 0;
+      this.startAt = this.ctx ? this.ctx.currentTime : 0;
+      this.nextAt = this.startAt + 0.05;
+      this.garbaTimer = setInterval(() => this.scheduleGarba(), 60);
+    } else if (!on && this.garbaTimer) { clearInterval(this.garbaTimer); this.garbaTimer = null; this.track?.pause(); }
   }
 
-  thump(freq, vol) {
+  scheduleGarba() {
+    if (!this.ctx) return;
+    const useTrack = this.track && this.track.readyState > 2;
+    if (useTrack) { this.track.muted = this.muted; this.track.paused && this.track.play().catch(() => {}); return; }
+    // D major pentatonic phrase, original tune; 0 = hold
+    const tune = [587, 0, 659, 740, 0, 659, 587, 0, 494, 440, 0, 0, 494, 0, 587, 659, 0, 740, 880, 0, 740, 659, 0, 0,
+      880, 0, 880, 988, 880, 740, 659, 0, 740, 587, 0, 0, 659, 740, 659, 587, 0, 494, 440, 494, 0, 587, 0, 0];
+    if (this.nextAt < this.ctx.currentTime) this.nextAt = this.ctx.currentTime + 0.02;
+    while (this.nextAt < this.ctx.currentTime + 0.2) {
+      const when = this.nextAt - this.ctx.currentTime, s = this.step % 6;
+      if (s === 0) this.thump(70, 0.34, when);
+      if (s === 3) this.thump(92, 0.24, when);
+      if (s === 2 || s === 4 || s === 5) this.noiseHit(1500, 0.07, 0.06, when);
+      if (s === 1) this.noiseHit(4200, 0.03, 0.04, when);
+      if (this.step % 3 === 2) this.noiseHit(2400, 0.05, 0.1, when); // taali
+      const f = tune[this.step % tune.length];
+      if (f) this.reed(f, when, tune[(this.step + 1) % tune.length] ? 0.24 : 0.5);
+      if (s === 0) this.reed(147, when, 1.3, 0.025);
+      this.step++; this.nextAt += this.beatLen;
+    }
+  }
+
+  get beat() { return this.ctx ? (this.ctx.currentTime - this.startAt) / (this.beatLen || 0.24) : performance.now() / 240; }
+
+  reed(freq, when, dur, vol = 0.05) {
     if (this.muted || !this.ctx) return;
-    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    const t = this.ctx.currentTime + when, f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = 2400;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g); g.connect(this.masterGain);
+    for (const k of [1, 1.005]) {
+      const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq * k;
+      o.connect(f); o.start(t); o.stop(t + dur + 0.02);
+    }
+  }
+
+  playGulp() {
+    if (this.muted || !this.ctx) return;
+    for (const d of [0, 0.18]) {
+      const t = this.ctx.currentTime + d, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(520, t + 0.09);
+      g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + 0.12);
+    }
+  }
+
+  playMunch() { for (const d of [0, 0.16, 0.34]) this.noiseHit(900, 0.07, 0.07, d); }
+
+  thump(freq, vol, when = 0) {
+    if (this.muted || !this.ctx) return;
+    const t = this.ctx.currentTime + when, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.frequency.setValueAtTime(freq * 1.8, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.08);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
     o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + 0.32);
